@@ -30,7 +30,7 @@ class UninitializedBoto3ObjectStore(Boto3ObjectStore):
 
 
 class FailedDownloadBoto3ObjectStore(UninitializedBoto3ObjectStore):
-    def _download(self, rel_path: str) -> bool:
+    def _download(self, rel_path: str, **kwargs) -> bool:
         return False
 
 
@@ -65,6 +65,14 @@ def _serve_boto3_object(store, downloaded_content, remote_size=len(REMOTE_CONTEN
     )
 
 
+def _download(store, rel_path, object_id=1):
+    return store._download(
+        rel_path,
+        cache_path=store._get_cache_path(rel_path, object_id),
+        cache_target=store._cache_shards.get_cache_target(object_id),
+    )
+
+
 def _cache(store) -> Path:
     return Path(store.staging_path)
 
@@ -78,7 +86,7 @@ def test_legacy_s3_does_not_publish_truncated_download(legacy_store):
     _serve_legacy_object(legacy_store, REMOTE_CONTENT[:5])
 
     with pytest.raises(OSError, match="downloaded object size"):
-        legacy_store._download("object")
+        _download(legacy_store, "object")
 
     _assert_nothing_published(legacy_store)
 
@@ -87,7 +95,7 @@ def test_boto3_does_not_publish_empty_download_for_nonempty_object(boto3_store):
     _serve_boto3_object(boto3_store, b"")
 
     with pytest.raises(OSError, match="downloaded object size"):
-        boto3_store._download("object")
+        _download(boto3_store, "object")
 
     _assert_nothing_published(boto3_store)
 
@@ -95,7 +103,7 @@ def test_boto3_does_not_publish_empty_download_for_nonempty_object(boto3_store):
 def test_boto3_preserves_legitimate_empty_remote_object(boto3_store):
     _serve_boto3_object(boto3_store, b"", remote_size=0)
 
-    assert boto3_store._download("object")
+    assert _download(boto3_store, "object")
     assert (_cache(boto3_store) / "object").read_bytes() == b""
 
 
@@ -111,7 +119,7 @@ def test_legacy_s3_axel_download_is_size_checked(legacy_store, monkeypatch):
     monkeypatch.setattr(legacy_store, "_axel_download", axel_download_that_writes_nothing)
 
     with pytest.raises(OSError, match="downloaded object size"):
-        legacy_store._download("object")
+        _download(legacy_store, "object")
 
     _assert_nothing_published(legacy_store)
 
@@ -132,7 +140,7 @@ def test_failed_download_does_not_remove_concurrently_published_file():
         store._ensure_staging_path_writable()
         (_cache(store) / "object").write_bytes(REMOTE_CONTENT)
 
-        assert not store._pull_into_cache("object")
+        assert not store._pull_into_cache("object", object_id=1)
         assert (_cache(store) / "object").read_bytes() == REMOTE_CONTENT
 
 
