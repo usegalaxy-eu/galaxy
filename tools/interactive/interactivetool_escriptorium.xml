@@ -1,7 +1,7 @@
 <tool id="interactive_tool_escriptorium" name="eScriptorium" tool_type="interactive" version="26.04.1+galaxy1" profile="24.2">
     <description>segment, transcribe and train models on images and PDFs</description>
     <requirements>
-        <container type="docker">localhost/escriptorium:26.04.1-cpu</container>
+        <container type="docker">ghcr.io/hagnernils/escriptorium:main-cpu</container>
     </requirements>
     <entry_points>
         <entry_point name="eScriptorium" requires_domain="True">
