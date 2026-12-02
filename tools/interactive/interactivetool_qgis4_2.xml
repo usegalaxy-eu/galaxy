@@ -15,6 +15,11 @@
     <command detect_errors="exit_code">
     <![CDATA[
         export HOME=\$PWD &&
+        ## QGIS 4 image: /init (jlesage baseimage >= v3.11.5) overrides HOME with
+        ## /config, so pass the working directory through QGIS_HOME instead,
+        ## which /init does not touch; startapp.sh re-applies it as HOME so the
+        ## file dialogs open in the Galaxy working directory again.
+        export QGIS_HOME=\$PWD &&
         mkdir -p ./data &&
         mkdir -p ./output &&
         chown 1000:1000 ./outputs || true && ## the app user of the container (in NFS export with root-shash this will fail and is not needed)
