@@ -1,0 +1,159 @@
+<tool id="interactive_tool_na_annotator" tool_type="interactive" name="NA Annotator" version="0.1.0" profile="23.0">
+    <description>label sounds on a sonogram</description>
+    <requirements>
+        <!-- Placeholder address: set it to wherever the image is published. -->
+        <container type="docker">ghcr.io/natureanalyticsde/na-galaxy-annotator:0.1.0</container>
+    </requirements>
+    <entry_points>
+        <entry_point name="NA Annotator" requires_domain="True">
+            <port>8765</port>
+            <url>/</url>
+        </entry_point>
+    </entry_points>
+    <environment_variables>
+        <environment_variable name="HISTORY_ID">$__history_id__</environment_variable>
+        <environment_variable name="GALAXY_URL">$__galaxy_url__</environment_variable>
+        <environment_variable name="API_KEY" inject="api_key"/>
+    </environment_variables>
+    <command detect_errors="exit_code"><![CDATA[
+        #import re
+        mkdir -p recordings out cache &&
+        #for $f in $recordings:
+            #if $f
+                ## The same cleaning NEAL's tool applies, so a labels file seeded
+                ## for either tool names the recordings the same way.
+                #set $name = re.sub('[^\w\-\.\s]', '_', str($f.element_identifier))
+                #if not re.search('\.(wav|flac|mp3|ogg|opus|m4a|aif|aiff)$', $name, re.IGNORECASE)
+                    #set $name = $name + '.' + str($f.ext)
+                #end if
+                ln -sf '$f' 'recordings/$name' &&
+            #end if
+        #end for
+        python -m na_annotator
+            --out-dir out
+            --cache-dir cache
+            --recordings-dir recordings
+            #if $labels
+                --labels '$labels'
+            #end if
+            #if $queue
+                --queue '$queue'
+            #end if
+            #if $species
+                --species '$species'
+            #end if
+            #if str($source).strip()
+                --source-uri '$source'
+            #end if
+            --default-folder '$default_folder'
+            --reviewer '$reviewer'
+        &&
+        cp out/validated.tabular '$validated_out' &&
+        cp out/labels.csv '$labels_out' &&
+        cp out/annotations.tabular '$annotations_out'
+    ]]></command>
+    <inputs>
+        <param name="recordings" type="data" format="wav,flac,mp3,ogg" multiple="true" optional="true"
+               label="Recordings to validate"
+               help="The tool opens on these. Leave empty to pick recordings inside the tool, from this history or from storage linked to your account."/>
+        <param name="labels" type="data" format="tabular,csv" optional="true"
+               label="Predictions to validate"
+               help="A table with one row per prediction: the recording, what the model called it, and where known the start and end in seconds, the score and anything else (time of recording, model, site). Each row is shown as a box to accept, correct or reject. The validated table of an earlier session can be given here to carry on."/>
+        <param name="queue" type="data" format="tabular" optional="true"
+               label="Review queue"
+               help="Optional. The queue written by a sampling step; it sets the order recordings are listed in. Without it there is no sampling: every recording given is offered."/>
+        <param name="species" type="data" format="txt,tabular,csv" optional="true"
+               label="Species list"
+               help="Optional. One name a line, or a scientific name and a common name separated by a tab. Any other name can still be typed in."/>
+        <param name="source" type="directory_uri" optional="true"
+               label="Folder of linked storage"
+               help="Optional. A folder of storage linked to your account (Preferences, Manage Your Remote File Sources) to browse inside the tool."/>
+        <param name="default_folder" type="text" value="model_predictions"
+               label="Folder each linked storage opens at"
+               help="The top level of a large store can take too long to list, so each store opens at this folder. Other folders can be opened by typing their path inside the tool.">
+            <sanitizer invalid_char="_">
+                <valid initial="string.ascii_letters,string.digits">
+                    <add value="_"/>
+                    <add value="-"/>
+                    <add value="."/>
+                    <add value="/"/>
+                </valid>
+            </sanitizer>
+        </param>
+        <param name="reviewer" type="text" value="" optional="true"
+               label="Reviewer name"
+               help="Written beside every label you make. Leave empty to use your Galaxy user name.">
+            <sanitizer invalid_char="_">
+                <valid initial="string.ascii_letters,string.digits">
+                    <add value="_"/>
+                    <add value="-"/>
+                    <add value="."/>
+                    <add value=" "/>
+                </valid>
+            </sanitizer>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="validated_out" format="tabular" label="${tool.name}: validated predictions"/>
+        <data name="labels_out" format="csv" label="${tool.name}: labels (NEAL format)"/>
+        <data name="annotations_out" format="tabular" label="${tool.name}: annotations (all columns)"/>
+    </outputs>
+    <tests>
+    </tests>
+    <help><![CDATA[
+**What it does**
+
+Opens a labelling page for sound recordings. Each recording is drawn as a
+sonogram; drag a box around a sound and say what it is: a species (from the
+list, or typed in), a non-natural sound, empty / static, or unsure. Recordings sampled
+at 95 kHz and above are treated as ultrasonic: they are drawn to the top of
+their range, played ten times slower, and calls inside a box are traced and
+measured.
+
+**Where recordings come from**
+
+- the datasets given as *Recordings to label*;
+- the current history, browsed inside the tool;
+- storage linked to your Galaxy account, browsed inside the tool. A recording
+  picked from linked storage is imported into the history first.
+
+**Validating a model's predictions**
+
+Give the recordings and a predictions table. The tool opens on its *Validate*
+tab at the first recording with something to decide. Every row of the table is
+shown as a box with three choices: correct, wrong, or something else. When a
+recording is done the next one opens.
+
+The table is tab or comma separated with a header. It needs a column naming
+the recording and one naming the prediction; the usual names are recognised
+(file_name, fileURL, File; class_label, verbatimName, species, Scientific
+name). Start and end in seconds, the score and frequency bounds are used when
+present (start_time / segmentStartS / Start (s) / Begin Time (s), confidence,
+Low Freq (Hz) ...). A recording may be given as a path or an address and in
+either case of its ending; it is matched to the recordings by name. Every
+other column is carried through untouched.
+
+**Outputs**
+
+Press *Finish* to end the tool; Galaxy then collects three files.
+
+- *validated predictions* is the table that was given, every row and column
+  unchanged, with these columns added at the end: validation_id,
+  validation_status (accepted, corrected, rejected, unsure; empty when the row
+  was not looked at), validated_label, validated_category,
+  validated_call_type, validated_start_s, validated_end_s, validated_low_khz,
+  validated_high_khz, validation_notes, validation_conditions (any of RAIN,
+  WIND, FAINT, OVERLAPPING, joined by commas), validated_by, validated_at (UTC).
+  A sound the reviewer boxed themselves is one more row with the status
+  *added* and only the recording's name in the table's own columns.
+- *labels* has the twelve columns NEAL writes (date_time, file_name,
+  start_time, end_time, start_freq, end_freq, class_label, call_type,
+  confidence, notes, labeler, id). A box that was judged wrong is left out,
+  as it would be in NEAL.
+- *annotations* has every row, including rejected ones, and the columns
+  category, origin, decision, model_label, source and call_measurements.
+
+*Save a copy to history* writes all three files into the history at any time,
+without ending the tool.
+    ]]></help>
+</tool>
