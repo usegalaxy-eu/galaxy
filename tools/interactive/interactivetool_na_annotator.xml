@@ -2,7 +2,7 @@
     <description>label sounds on a sonogram</description>
     <requirements>
         <!-- Placeholder address: set it to wherever the image is published. -->
-        <container type="docker">ghcr.io/natureanalyticsde/na-galaxy-annotator:0.1.0</container>
+        <container type="docker">ghcr.io/lukethegenewriter/na-galaxy-annotator:0.1.0</container>
     </requirements>
     <entry_points>
         <entry_point name="NA Annotator" requires_domain="True">
@@ -18,17 +18,19 @@
     <command detect_errors="exit_code"><![CDATA[
         #import re
         mkdir -p recordings out cache &&
-        #for $f in $recordings:
-            #if $f
-                ## The same cleaning NEAL's tool applies, so a labels file seeded
-                ## for either tool names the recordings the same way.
-                #set $name = re.sub('[^\w\-\.\s]', '_', str($f.element_identifier))
-                #if not re.search('\.(wav|flac|mp3|ogg|opus|m4a|aif|aiff)$', $name, re.IGNORECASE)
-                    #set $name = $name + '.' + str($f.ext)
+        #if $recordings:
+            #for $f in $recordings:
+                #if $f
+                    ## The same cleaning NEAL's tool applies, so a labels file seeded
+                    ## for either tool names the recordings the same way.
+                    #set $name = re.sub('[^\w\-\.\s]', '_', str($f.element_identifier))
+                    #if not re.search('\.(wav|flac|mp3|ogg|opus|m4a|aif|aiff)$', $name, re.IGNORECASE)
+                        #set $name = $name + '.' + str($f.ext)
+                    #end if
+                    ln -sf '$f' 'recordings/$name' &&
                 #end if
-                ln -sf '$f' 'recordings/$name' &&
-            #end if
-        #end for
+            #end for
+        #end if
         python -m na_annotator
             --out-dir out
             --cache-dir cache
@@ -53,7 +55,7 @@
         cp out/annotations.tabular '$annotations_out'
     ]]></command>
     <inputs>
-        <param name="recordings" type="data" format="wav,flac,mp3,ogg" multiple="true" optional="true"
+        <param name="recordings" type="data" format="wav,flac,mp3,ogg,m4a" multiple="true" optional="true"
                label="Recordings to validate"
                help="The tool opens on these. Leave empty to pick recordings inside the tool, from this history or from storage linked to your account."/>
         <param name="labels" type="data" format="tabular,csv" optional="true"
