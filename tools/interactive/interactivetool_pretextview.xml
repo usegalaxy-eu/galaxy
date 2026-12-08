@@ -2,7 +2,7 @@
     <description>Paired REad TEXTure Viewer Contact Map Viewer</description>
     <icon src="pretextview.png"/>
     <macros>
-    <token name="@VERSION@">1.0.3</token>
+    <token name="@VERSION@">1.0.7</token>
     </macros>
     <requirements>
         <container type="docker">quay.io/galaxy/pretextview:@VERSION@</container>
@@ -12,8 +12,19 @@
             <port>5800</port>
         </entry_point>
     </entry_points>
+    <configfiles>
+        <configfile name="watcher"><![CDATA[
+            while true; do
+                f=\$(ls -t \$1/\$2 /config/\$2 2>/dev/null | head -1)
+                if [ -n "\$f" ]; then cp "\$f" "\$3"; fi
+                sleep 5
+            done
+        ]]></configfile>
+    </configfiles>
     <command detect_errors="exit_code">
     <![CDATA[
+        sh '$watcher' "\$PWD" '*.agp*' '$output' &
+        sh '$watcher' "\$PWD" '*STATEEXT' '$state' &
         export HOME=\$PWD &&
         export PTV_INPUT='$infile' &&
         /init
@@ -21,9 +32,13 @@
     </command>
     <inputs>
         <param name="infile" type="data" format="pretext" label="Pretext Contact Map"/>
+        <param name="save_state" type="boolean" checked="false" label="Save the PretextView state in your history" help="Recording of changes made during curation. Don't forget to generate it."/>    
     </inputs>
     <outputs>
-        <data name="output" format="txt" label="${tool.name} on ${on_string}"/>
+        <data name="output" format="agp" label="${tool.name} on ${on_string}"/>
+        <data name="state" format="data" label="${tool.name} state on ${on_string}">
+            <filter>save_state</filter>
+        </data>    
     </outputs>
     <tests>
     </tests>
