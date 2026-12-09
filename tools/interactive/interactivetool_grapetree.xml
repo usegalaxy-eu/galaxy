@@ -1,0 +1,139 @@
+<tool id="interactive_tool_grapetree" tool_type="interactive" name="GrapeTree" version="3.0.0" profile="23.1">
+    <description>Interactive visualization of minimum spanning trees and phylogenies with metadata</description>
+    <icon src="grapetree.png"/>
+    <requirements>
+        <container type="docker">quay.io/galaxy/grapetree-gxit:3.0.0</container>
+    </requirements>
+    <entry_points>
+        <!-- The GrapeTree page posts to root-absolute URLs (/maketree), so it
+             has to be served from its own host. The query string makes the
+             page fetch the datasets staged by the command below and open them
+             on start-up (upstream's own ?tree=...&metadata=... loader). -->
+        <entry_point name="GrapeTree" requires_domain="True">
+            <port>8000</port>
+            <url><![CDATA[#if $source.source_type != 'none'#?tree=galaxy/tree#if $metadata#&metadata=galaxy/metadata#end if##end if#]]></url>
+        </entry_point>
+    </entry_points>
+    <configfiles>
+        <configfile name="galaxy_app" filename="galaxy_grapetree.py"><![CDATA[
+# GrapeTree's Flask application, plus one route that serves the datasets the
+# tool staged into ./galaxy/. The page loads them through upstream's own
+# ?tree=<url>&metadata=<url> parameters, so no application code is changed.
+
+import os
+
+from flask import abort, send_from_directory
+from grapetree.module import app
+
+STAGED = os.path.abspath('galaxy')
+
+
+@app.route('/galaxy/<name>')
+def galaxy_dataset(name):
+    if name not in ('tree', 'metadata'):
+        abort(404)
+    return send_from_directory(STAGED, name, mimetype='text/plain', max_age=0)
+]]></configfile>
+    </configfiles>
+    <command detect_errors="exit_code"><![CDATA[
+        mkdir -p galaxy &&
+        #if $source.source_type == 'profile':
+            grapetree
+                --profile '$source.profile'
+                --method '$source.method'
+                --n_proc \${GALAXY_SLOTS:-1}
+                > '$tree_out' &&
+            ln -s '$tree_out' galaxy/tree &&
+        #elif $source.source_type == 'tree':
+            ln -s '$source.tree' galaxy/tree &&
+        #end if
+        #if $metadata:
+            ln -s '$metadata' galaxy/metadata &&
+        #end if
+        exec gunicorn
+            --chdir "\$PWD"
+            --bind 0.0.0.0:8000
+            --workers 1
+            --threads 4
+            --timeout 300
+            galaxy_grapetree:app
+    ]]></command>
+    <inputs>
+        <conditional name="source">
+            <param name="source_type" type="select" label="Start from">
+                <option value="tree" selected="true">A tree (Newick, Nexus, or a GrapeTree JSON saved earlier)</option>
+                <option value="profile">Allele profiles (cgMLST/MLST/SNP) - build the tree first</option>
+                <option value="none">Nothing - open an empty GrapeTree and load files in the browser</option>
+            </param>
+            <when value="tree">
+                <param name="tree" type="data" format="newick,nhx,nex,nexus,json" label="Tree" help="A Newick or Nexus tree, e.g. from the GrapeTree, IQ-TREE or RAxML tools, or a GrapeTree JSON saved in an earlier session (keeps layout, colours and metadata)."/>
+            </when>
+            <when value="profile">
+                <param name="profile" type="data" format="tabular,tsv,fasta" label="Allele profiles" help="Tab-separated table with one row per isolate: the first column holds the isolate name and every further column one locus with its allele number (header line required, e.g. '#Strain Gene_1 Gene_2 ...'). An aligned FASTA file is accepted too."/>
+                <param name="method" type="select" label="Tree-building method">
+                    <option value="MSTreeV2" selected="true">MSTreeV2 - minimum spanning tree that handles missing data (recommended)</option>
+                    <option value="MSTree">MSTree - classic goeBURST-like minimum spanning tree</option>
+                    <option value="NJ">NJ - neighbour-joining (FastME)</option>
+                    <option value="RapidNJ">RapidNJ - neighbour-joining for very large datasets</option>
+                </param>
+            </when>
+            <when value="none"/>
+        </conditional>
+        <param name="metadata" type="data" format="tabular,tsv,csv" optional="true" label="Metadata for the tree nodes" help="Tab- or comma-separated table with a header line. Its 'ID' column (or its first column, if there is none) must match the names of the tree's leaves. Every other column can be used to colour the nodes. Ignored when starting with an empty GrapeTree."/>
+    </inputs>
+    <outputs>
+        <data name="tree_out" format="newick" label="${tool.name} tree from ${on_string}">
+            <filter>source['source_type'] == 'profile'</filter>
+        </data>
+    </outputs>
+    <tests>
+        <test expect_num_outputs="0">
+            <conditional name="source">
+                <param name="source_type" value="none"/>
+            </conditional>
+        </test>
+    </tests>
+    <help><![CDATA[
+`GrapeTree <https://github.com/achtman-lab/GrapeTree>`_ is an interactive
+viewer for minimum spanning trees and phylogenetic trees of bacterial isolates,
+developed by the Achtman lab for `EnteroBase <https://enterobase.warwick.ac.uk>`_.
+It scales to trees of many thousands of isolates and lets you colour, collapse
+and annotate them with metadata - for example to follow an outbreak by date,
+source or country.
+
+.. class:: infomark
+
+**Starting a session**
+
+- **A tree**: a Newick or Nexus tree opens directly. A *GrapeTree JSON* saved
+  in an earlier session restores the full view (layout, colours, metadata).
+- **Allele profiles**: GrapeTree first builds the tree from the profiles, for
+  example the allele calls from chewBBACA, and opens it. The tree is also
+  written to your history as a Newick file when the session ends.
+- **Nothing**: an empty GrapeTree; drag and drop trees, profiles or metadata
+  from your computer into the browser window.
+
+Add a *metadata* table to colour the nodes: its ``ID`` column (or first
+column) has to match the leaf names of the tree.
+
+**Saving your work**
+
+GrapeTree keeps everything in the browser. Use the buttons in its left panel to
+download the view before you close the session:
+
+- *Save GrapeTree*: a JSON file with tree, layout and metadata. Upload it to
+  Galaxy and start this tool with it to continue later.
+- *Save as Newick Tree* and *Download SVG*: the tree and the figure.
+
+Those files go to your computer, not into the Galaxy history.
+
+.. class:: warning
+
+Geocoding of place names and the *Send to MicroReact* export contact external
+web services, and may not work when the Galaxy server runs the tool without
+internet access.
+]]></help>
+    <citations>
+        <citation type="doi">10.1101/gr.232397.117</citation>
+    </citations>
+</tool>
