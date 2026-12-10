@@ -6,26 +6,39 @@
     </requirements>
     <entry_points>
         <!-- The GrapeTree page posts to root-absolute URLs (/maketree), so it
-             has to be served from its own host. The query string makes the
-             page fetch the datasets staged by the command below and open them
-             on start-up (upstream's own ?tree=...&metadata=... loader). -->
+             has to be served from its own host. Which datasets to open is
+             decided inside the container (see galaxy_grapetree.py), so the
+             entry point URL is the same for every run. -->
         <entry_point name="GrapeTree" requires_domain="True">
             <port>8000</port>
-            <url><![CDATA[#if $source.source_type != 'none'#?tree=galaxy/tree#if $metadata#&metadata=galaxy/metadata#end if##end if#]]></url>
         </entry_point>
     </entry_points>
     <configfiles>
         <configfile name="galaxy_app" filename="galaxy_grapetree.py"><![CDATA[
 # GrapeTree's Flask application, plus one route that serves the datasets the
-# tool staged into ./galaxy/. The page loads them through upstream's own
-# ?tree=<url>&metadata=<url> parameters, so no application code is changed.
+# tool staged into ./galaxy/. When a tree was staged, a plain visit to / is
+# redirected to upstream's own ?tree=<url>&metadata=<url> loader, so the page
+# opens the data on start-up and no application code is changed.
 
 import os
 
-from flask import abort, send_from_directory
+from flask import abort, redirect, request, send_from_directory
 from grapetree.module import app
 
 STAGED = os.path.abspath('galaxy')
+
+
+def staged(name):
+    return os.path.exists(os.path.join(STAGED, name))
+
+
+@app.before_request
+def open_staged_data():
+    if request.path == '/' and not request.query_string and staged('tree'):
+        query = 'tree=galaxy/tree'
+        if staged('metadata'):
+            query += '&metadata=galaxy/metadata'
+        return redirect('/?' + query)
 
 
 @app.route('/galaxy/<name>')
