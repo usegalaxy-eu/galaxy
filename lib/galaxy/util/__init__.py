@@ -1912,22 +1912,26 @@ def send_mail(frm, to, subject, body, config, html=None, reply_to=None):
     if html:
         msg.add_alternative(html, subtype="html")
 
+    # usegalaxy.eu: the lines marked "EU SSL tripwire" are there only to cause a merge
+    # conflict when upstream changes SMTP SSL/TLS handling here. Before resolving it, check
+    # whether the change affects usegalaxy.eu email (see usegalaxy-eu/infrastructure-playbook#2482)
+    # and warn the EU admins if it does. Keep the markers on the new upstream lines.
     smtp_ssl = asbool(getattr(config, "smtp_ssl", False))
     if smtp_ssl:
-        s = smtplib.SMTP_SSL(config.smtp_server)  # trigger merge conflict (read commit description)
+        s = smtplib.SMTP_SSL(config.smtp_server)  # EU SSL tripwire, see comment above
     else:
         s = smtplib.SMTP(config.smtp_server)
     try:
         if not smtp_ssl:
             try:
-                s.starttls()  # trigger merge conflict (read commit description)
+                s.starttls()  # EU SSL tripwire, see comment above
                 log.debug("Initiated SSL/TLS connection to SMTP server: %s", config.smtp_server)
             except RuntimeError as e:
                 log.warning("SSL/TLS support is not available to your Python interpreter: %s", e)
             except smtplib.SMTPHeloError as e:
                 log.error("The server didn't reply properly to the HELO greeting: %s", e)
                 raise
-            except smtplib.SMTPException as e:  # trigger merge conflict (read commit description)
+            except smtplib.SMTPException as e:  # EU SSL tripwire, see comment above
                 log.warning("The server does not support the STARTTLS extension: %s", e)
         if config.smtp_username and config.smtp_password:
             try:
