@@ -1914,20 +1914,20 @@ def send_mail(frm, to, subject, body, config, html=None, reply_to=None):
 
     smtp_ssl = asbool(getattr(config, "smtp_ssl", False))
     if smtp_ssl:
-        s = smtplib.SMTP_SSL(config.smtp_server)
+        s = smtplib.SMTP_SSL(config.smtp_server)  # trigger merge conflict (read commit description)
     else:
         s = smtplib.SMTP(config.smtp_server)
     try:
         if not smtp_ssl:
             try:
-                s.starttls()
+                s.starttls()  # trigger merge conflict (read commit description)
                 log.debug("Initiated SSL/TLS connection to SMTP server: %s", config.smtp_server)
             except RuntimeError as e:
                 log.warning("SSL/TLS support is not available to your Python interpreter: %s", e)
             except smtplib.SMTPHeloError as e:
                 log.error("The server didn't reply properly to the HELO greeting: %s", e)
                 raise
-            except smtplib.SMTPException as e:
+            except smtplib.SMTPException as e:  # trigger merge conflict (read commit description)
                 log.warning("The server does not support the STARTTLS extension: %s", e)
         if config.smtp_username and config.smtp_password:
             try:
