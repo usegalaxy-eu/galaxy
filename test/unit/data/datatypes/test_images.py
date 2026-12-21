@@ -197,6 +197,14 @@ test_png_depth_0 = __create_test(Png, "im1_uint8.png", depth=0)
 test_png_frames_1 = __create_test(Png, "im1_uint8.png", frames=1)
 
 
+def _png_metadata(path):
+    dataset = MockDataset(1)
+    dataset.set_file_name(str(path))
+    dataset.dataset = MockDatasetDataset(str(path))
+    Png().set_meta(dataset)
+    return dataset.metadata
+
+
 @pytest.mark.parametrize(
     "bitdepth, greyscale, rows, expected",
     [
@@ -213,11 +221,28 @@ def test_png_sample_values(tmp_path, bitdepth, greyscale, rows, expected):
     with path.open("wb") as out:
         png.Writer(width, len(rows), greyscale=greyscale, bitdepth=bitdepth).write(out, rows)
 
-    dataset = MockDataset(1)
-    dataset.set_file_name(str(path))
-    dataset.dataset = MockDatasetDataset(str(path))
-    Png().set_meta(dataset)
-    assert dataset.metadata.num_unique_values == expected
+    assert _png_metadata(path).num_unique_values == expected
+
+
+@pytest.mark.parametrize("error", ["crc", "compressed_data"])
+def test_png_invalid_data(tmp_path, error):
+    path = tmp_path / "invalid.png"
+    with path.open("wb") as out:
+        png.Writer(2, 1, greyscale=True, bitdepth=1).write(out, [[0, 1]])
+
+    data = path.read_bytes()
+    if error == "crc":
+        # Corrupt the IEND checksum so decoding fails after reading the pixels.
+        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    else:
+        # Replace the compressed pixel data while keeping the chunk checksums valid.
+        chunks = png.Reader(bytes=data).chunks()
+        with path.open("wb") as out:
+            png.write_chunks(out, ((kind, b"invalid" if kind == b"IDAT" else payload) for kind, payload in chunks))
+
+    metadata = _png_metadata(path)
+    assert (metadata.width, metadata.height) == (2, 1)
+    assert getattr(metadata, "num_unique_values", None) is None
 
 
 # Tests for `Dicom` class
