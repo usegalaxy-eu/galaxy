@@ -206,25 +206,18 @@ class Png(Image):
     def set_meta(
         self, dataset: DatasetProtocol, overwrite: bool = True, metadata_tmp_files_dir: Optional[str] = None, **kwd
     ) -> None:
-        """
-        Try to populate the metadata of the image using PyPNG.
-
-        The base implementation is used to determine metadata elements that cannot be determined with PyPNG, but with Pillow.
-
-        Only 8bit PNG without animations is supported.
-        """
+        """Count distinct sample values in single-frame PNGs at the precision returned by PyPNG."""
         super().set_meta(dataset, overwrite, metadata_tmp_files_dir, **kwd)
+        if getattr(dataset.metadata, "frames", None) not in (0, 1):
+            return
 
-        # Read the image data row by row, to avoid allocating memory for the entire image
-        if dataset.metadata.dtype == "uint8" and dataset.metadata.frames in (0, 1):
-            reader = png.Reader(filename=dataset.get_file_name())
-            width, height, pixels, metadata = reader.asDirect()
-
-            unique_values: list[Any] = []
-            for row in pixels:
-                values = np.array(row, dtype="uint8")
-                unique_values = list(np.unique(unique_values + list(values)))
-            dataset.metadata.num_unique_values = len(unique_values)
+        with open(dataset.get_file_name(), "rb") as source:
+            _, _, rows, info = png.Reader(file=source).asDirect()
+            # Count scalar samples across all channels, including alpha.
+            seen = np.zeros(1 << info["bitdepth"], dtype=bool)
+            for row in rows:
+                seen[np.asarray(row)] = True
+        dataset.metadata.num_unique_values = int(np.count_nonzero(seen))
 
 
 @build_sniff_from_prefix

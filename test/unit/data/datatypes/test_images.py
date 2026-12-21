@@ -1,5 +1,8 @@
 from typing import Any
 
+import png
+import pytest
+
 from galaxy.datatypes.images import (
     Dicom,
     Image,
@@ -14,6 +17,7 @@ from galaxy.datatypes.images import (
 from galaxy.datatypes.sniff import get_test_fname
 from .util import (
     get_dataset,
+    MockDataset,
     MockDatasetDataset,
 )
 
@@ -191,6 +195,29 @@ test_png_channels_0 = __create_test(Png, "im1_uint8.png", channels=0)
 test_png_channels_3 = __create_test(Png, "im3_a.png", channels=3)
 test_png_depth_0 = __create_test(Png, "im1_uint8.png", depth=0)
 test_png_frames_1 = __create_test(Png, "im1_uint8.png", frames=1)
+
+
+@pytest.mark.parametrize(
+    "bitdepth, greyscale, rows, expected",
+    [
+        (1, True, [[0, 0]], 1),
+        (1, True, [[0, 0], [1, 1]], 2),
+        (16, True, [[0, 256, 65535]], 3),
+        (16, False, [[0, 0, 0, 256, 256, 256]], 2),
+        (8, False, [[0, 0, 0, 255, 255, 255, 0, 255, 0]], 2),
+    ],
+)
+def test_png_sample_values(tmp_path, bitdepth, greyscale, rows, expected):
+    path = tmp_path / "samples.png"
+    width = len(rows[0]) // (1 if greyscale else 3)
+    with path.open("wb") as out:
+        png.Writer(width, len(rows), greyscale=greyscale, bitdepth=bitdepth).write(out, rows)
+
+    dataset = MockDataset(1)
+    dataset.set_file_name(str(path))
+    dataset.dataset = MockDatasetDataset(str(path))
+    Png().set_meta(dataset)
+    assert dataset.metadata.num_unique_values == expected
 
 
 # Tests for `Dicom` class
