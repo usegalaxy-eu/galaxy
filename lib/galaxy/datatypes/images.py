@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import struct
+import zlib
 from collections.abc import Iterator
 from typing import (
     Any,
@@ -206,17 +207,28 @@ class Png(Image):
     def set_meta(
         self, dataset: DatasetProtocol, overwrite: bool = True, metadata_tmp_files_dir: Optional[str] = None, **kwd
     ) -> None:
-        """Count distinct sample values in single-frame PNGs at the precision returned by PyPNG."""
+        """
+        Count distinct scalar samples across all channels of a single-frame PNG.
+
+        PyPNG's ``asDirect()`` expands palettes to RGB or RGBA, includes alpha
+        from ``tRNS``, and may reduce sample precision according to ``sBIT``.
+        
+        The number of unique sample values may differ from the number of
+        distinct pixel colours in multichannel images.
+        """
         super().set_meta(dataset, overwrite, metadata_tmp_files_dir, **kwd)
         if getattr(dataset.metadata, "frames", None) not in (0, 1):
             return
 
-        with open(dataset.get_file_name(), "rb") as source:
-            _, _, rows, info = png.Reader(file=source).asDirect()
-            # Count scalar samples across all channels, including alpha.
-            seen = np.zeros(1 << info["bitdepth"], dtype=bool)
-            for row in rows:
-                seen[np.asarray(row)] = True
+        try:
+            with open(dataset.get_file_name(), "rb") as source:
+                _, _, rows, info = png.Reader(file=source).asDirect()
+                seen = np.zeros(1 << info["bitdepth"], dtype=bool)
+                for row in rows:
+                    seen[np.asarray(row)] = True
+        except (png.Error, zlib.error):
+            # Keep the header metadata from Pillow even if pixel decoding fails.
+            return
         dataset.metadata.num_unique_values = int(np.count_nonzero(seen))
 
 
