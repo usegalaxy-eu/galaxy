@@ -212,7 +212,7 @@ class Png(Image):
 
         PyPNG's ``asDirect()`` expands palettes to RGB or RGBA, includes alpha
         from ``tRNS``, and may reduce sample precision according to ``sBIT``.
-        
+
         The number of unique sample values may differ from the number of
         distinct pixel colours in multichannel images.
         """
